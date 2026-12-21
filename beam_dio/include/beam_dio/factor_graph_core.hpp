@@ -227,8 +227,7 @@ class FactorGraphCore {
   void addDvlTightPreintFactor(gtsam::NonlinearFactorGraph& graph,
                                const std::deque<std::shared_ptr<utils::TwistData>>& dvl_msgs,
                                const std::deque<std::shared_ptr<utils::ImuData>>& imu_msgs,
-                               double target_time, const gtsam::Vector3& held_imu_accel,
-                               const gtsam::Vector3& held_imu_gyro);
+                               double target_time);
 
   void addOriginDeltaPriorFactor(gtsam::NonlinearFactorGraph& graph, gtsam::Values& values,
                                  size_t agent_queue_idx, const utils::AgentStatusData& msg);

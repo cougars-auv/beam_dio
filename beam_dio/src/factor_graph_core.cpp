@@ -439,9 +439,6 @@ auto FactorGraphCore::addKeyframe(double target_time, QueueBundle& queues, const
   // Update lazily-resolved transforms
   tfs_ = tfs;
 
-  const gtsam::Vector3 held_imu_accel = last_imu_accel_;
-  const gtsam::Vector3 held_imu_gyro = last_imu_gyro_;
-
   // Re-queue messages newer than the keyframe for the next update
   auto split_after_target = [target_time](auto& msgs, auto& split) {
     while (!msgs.empty() && msgs.back()->timestamp > target_time) {
@@ -517,8 +514,7 @@ auto FactorGraphCore::addKeyframe(double target_time, QueueBundle& queues, const
         addDvlLoosePreintFactor(new_graph, queues.dvl, queues.ahrs, target_time);
       }
     } else if (params_.comparison.enable_tight_dvl_preintegration) {
-      addDvlTightPreintFactor(new_graph, queues.dvl, queues.imu, target_time, held_imu_accel,
-                              held_imu_gyro);
+      addDvlTightPreintFactor(new_graph, queues.dvl, queues.imu, target_time);
     } else {
       if (use_beams) {
         addDvlBeamFactors(new_graph, queues.beams, last_imu_gyro_);
@@ -1433,9 +1429,12 @@ void FactorGraphCore::addImuPreintFactor(gtsam::NonlinearFactorGraph& graph,
       continue;
     }
 
+    // Each sample covers the period ending at its stamp (the IMU reports the average over its
+    // output period), so integrate it over (last_imu_time, curr_imu_time]
     const double dt = curr_imu_time - last_imu_time;
     if (dt > kMinIntegrationDt) {
-      imu_preintegrator_->integrateMeasurement(last_imu_accel_, last_imu_gyro_, dt);
+      imu_preintegrator_->integrateMeasurement(imu_msg->linear_acceleration,
+                                               imu_msg->angular_velocity, dt);
     }
 
     last_imu_accel_ = imu_msg->linear_acceleration;
@@ -1527,8 +1526,7 @@ void FactorGraphCore::addDvlLoosePreintFactor(
 
 void FactorGraphCore::addDvlTightPreintFactor(
     gtsam::NonlinearFactorGraph& graph, const std::deque<std::shared_ptr<TwistData>>& dvl_msgs,
-    const std::deque<std::shared_ptr<ImuData>>& imu_msgs, double target_time,
-    const gtsam::Vector3& held_imu_accel, const gtsam::Vector3& held_imu_gyro) {
+    const std::deque<std::shared_ptr<ImuData>>& imu_msgs, double target_time) {
   if (!dvl_tight_preintegrator_ || imu_msgs.empty()) {
     return;
   }
@@ -1541,8 +1539,6 @@ void FactorGraphCore::addDvlTightPreintFactor(
   gtsam::PreintegratedCombinedMeasurements temp_imu_preint(*imu_preintegrator_);
   temp_imu_preint.resetIntegrationAndSetBias(prev_imu_bias_);
 
-  gtsam::Vector3 curr_imu_accel = held_imu_accel;
-  gtsam::Vector3 curr_imu_gyro = held_imu_gyro;
   auto imu_it = imu_msgs.begin();
 
   dvl_tight_preintegrator_->reset();
@@ -1555,19 +1551,21 @@ void FactorGraphCore::addDvlTightPreintFactor(
       }
       if (imu_time > last_imu_time) {
         const double dt_imu = imu_time - last_imu_time;
-        temp_imu_preint.integrateMeasurement(curr_imu_accel, curr_imu_gyro, dt_imu);
+        temp_imu_preint.integrateMeasurement((*imu_it)->linear_acceleration,
+                                             (*imu_it)->angular_velocity, dt_imu);
         last_imu_time = imu_time;
       }
-      curr_imu_accel = (*imu_it)->linear_acceleration;
-      curr_imu_gyro = (*imu_it)->angular_velocity;
       imu_it++;
     }
 
-    // Extra measurement to reach exact target time
+    // Extra measurement to reach exact target time. The stretch belongs to the next sample,
+    // which is already queued unless t_end is past the last one (then hold the last sample)
     if (last_imu_time < t_end) {
       const double dt_rem = t_end - last_imu_time;
       if (dt_rem > kMinIntegrationDt) {
-        temp_imu_preint.integrateMeasurement(curr_imu_accel, curr_imu_gyro, dt_rem);
+        const auto& sample = (imu_it != imu_msgs.end()) ? *imu_it : imu_msgs.back();
+        temp_imu_preint.integrateMeasurement(sample->linear_acceleration, sample->angular_velocity,
+                                             dt_rem);
       }
       last_imu_time = t_end;
     }
