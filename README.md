@@ -1,4 +1,4 @@
-# 🌊 CoUGARs Multi-Agent Factor Graph Odometry
+# 🌊 Beam-DIO: Real-Time Tightly Coupled Per-Beam DVL-Inertial Odometry for Low-Cost Marine Vehicles
 
 [![ROS 2 Build & Test](https://github.com/cougars-auv/beam_dio/actions/workflows/ros2_build_test.yaml/badge.svg)](https://github.com/cougars-auv/beam_dio/actions/workflows/ros2_build_test.yaml)
 [![Docker Build](https://github.com/cougars-auv/beam_dio/actions/workflows/docker_build.yaml/badge.svg)](https://github.com/cougars-auv/beam_dio/actions/workflows/docker_build.yaml)
